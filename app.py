@@ -1,175 +1,199 @@
+
 import streamlit as st
 import pandas as pd
-import random
-from datetime import datetime
+from modules.database import database
+from modules.security_engine import security_engine
 
 st.set_page_config(
-    page_title="SENTINEL | Cyber Defense",
+    page_title="SENTINEL | Command Center",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
+# SENTINEL THEME
 st.markdown("""
 <style>
 .stApp {
-    background: #05080f;
-    color: #d8e6f5;
+    background-color: #050b14;
+    color: #e6f1ff;
 }
-[data-testid="stSidebar"] {
-    background: #090f1b;
-    border-right: 1px solid #123044;
+section[data-testid="stSidebar"] {
+    background-color: #091321;
+    border-right: 1px solid #00e5ff33;
 }
 h1, h2, h3 {
     color: #00e5ff !important;
 }
 div[data-testid="stMetric"] {
-    background: #0b1422;
-    border: 1px solid #123044;
-    padding: 18px;
+    background-color: #0b1726;
+    border: 1px solid #00e5ff33;
+    padding: 16px;
     border-radius: 12px;
-}
-div[data-testid="stMetricValue"] {
-    color: #00ff9c;
-}
-.stButton button {
-    background: #00d9ff;
-    color: #061018;
-    border-radius: 8px;
-    font-weight: bold;
 }
 </style>
 """, unsafe_allow_html=True)
 
-st.sidebar.title("🛡️ SENTINEL")
-st.sidebar.caption("NEXT-GEN CYBER DEFENSE")
-st.sidebar.markdown("---")
+# HEADER
+st.title("🛡️ SENTINEL")
+st.caption("Next-Generation Defensive Cybersecurity Platform")
+st.markdown("`SYSTEM STATUS: ONLINE`  |  `DEFENSIVE MODE`")
 
-page = st.sidebar.radio(
-    "SYSTEM NAVIGATION",
-    [
-        "Command Center",
-        "Threat Intelligence",
-        "Sentinel AI",
-        "Security Lab",
-        "Incident Response",
-        "Sentinel Predict",
-        "Security DNA",
-        "Settings"
-    ]
+st.divider()
+
+# NAVIGATION
+modules = [
+    "Command Center",
+    "Threat Intelligence",
+    "Sentinel AI",
+    "Security Lab",
+    "Incident Response",
+    "Sentinel Predict",
+    "Security DNA",
+    "Settings"
+]
+
+selected_module = st.sidebar.radio(
+    "SENTINEL NAVIGATION",
+    modules
 )
 
-st.sidebar.markdown("---")
-st.sidebar.caption("SYSTEM STATUS: ONLINE")
-st.sidebar.caption("VERSION: 0.1.0")
+st.sidebar.divider()
+st.sidebar.success("Platform Online")
+st.sidebar.caption("Defensive Security Operations")
 
-if page == "Command Center":
+# LOAD DATABASE DATA
+try:
+    events = database.get_events()
+except Exception:
+    events = []
 
-    st.title("🛡️ SENTINEL COMMAND CENTER")
-    st.caption("NEXT-GENERATION DEFENSIVE SECURITY PLATFORM")
+try:
+    incidents = database.get_incidents()
+except Exception:
+    incidents = []
 
-    st.success("SYSTEM ONLINE | DEMONSTRATION MODE")
+events_df = pd.DataFrame(events)
+incidents_df = pd.DataFrame(incidents)
+
+# COMMAND CENTER
+if selected_module == "Command Center":
+
+    st.subheader("⚡ Security Operations Center")
+
+    total_events = len(events_df)
+    total_incidents = len(incidents_df)
+
+    if not incidents_df.empty and "status" in incidents_df.columns:
+        open_incidents = incidents_df[
+            incidents_df["status"].astype(str).str.lower().isin(
+                ["open", "investigating"]
+            )
+        ]
+        open_count = len(open_incidents)
+    else:
+        open_count = 0
+
+    if not events_df.empty and "severity" in events_df.columns:
+        critical_events = events_df[
+            events_df["severity"].astype(str).str.lower() == "critical"
+        ]
+        critical_count = len(critical_events)
+    else:
+        critical_count = 0
 
     col1, col2, col3, col4 = st.columns(4)
 
-    col1.metric("Security Score", "87/100", "+3")
-    col2.metric("Threat Alerts", "12", "-2")
-    col3.metric("Systems Monitored", "8", "+1")
-    col4.metric("Critical Incidents", "0", "Stable")
+    col1.metric("Security Events", total_events)
+    col2.metric("Total Incidents", total_incidents)
+    col3.metric("Open Incidents", open_count)
+    col4.metric("Critical Events", critical_count)
 
-    st.markdown("---")
+    st.divider()
 
-    left, right = st.columns([2, 1])
+    st.subheader("Recent Security Events")
 
-    with left:
-        st.subheader("Security Activity")
+    if not events_df.empty:
 
-        events = pd.DataFrame({
-            "Time": [
-                "12:01:04",
-                "12:02:15",
-                "12:04:30",
-                "12:06:42",
-                "12:08:10",
-                "12:10:55"
-            ],
-            "Event": [
-                "System integrity check",
-                "Unusual login pattern",
-                "Firewall policy reviewed",
-                "Suspicious request detected",
-                "Application scan completed",
-                "Access control verified"
-            ],
-            "Severity": [
-                "INFO",
-                "MEDIUM",
-                "INFO",
-                "HIGH",
-                "INFO",
-                "INFO"
-            ]
-        })
+        if "timestamp" in events_df.columns:
+            events_df = events_df.sort_values(
+                "timestamp",
+                ascending=False
+            )
 
         st.dataframe(
-            events,
+            events_df.head(15),
             use_container_width=True,
             hide_index=True
         )
 
-    with right:
-        st.subheader("Security DNA")
+    else:
+        st.info(
+            "No security events recorded yet. "
+            "Visit Threat Intelligence to analyze your first event."
+        )
 
-        st.write("Exposure")
-        st.progress(0.82)
+    st.divider()
 
-        st.write("Resilience")
-        st.progress(0.91)
+    st.subheader("Incident Status")
 
-        st.write("Identity")
-        st.progress(0.88)
+    if not incidents_df.empty and "status" in incidents_df.columns:
 
-        st.write("Integrity")
-        st.progress(0.94)
+        status_counts = incidents_df["status"].value_counts()
 
-    st.markdown("---")
+        st.bar_chart(status_counts)
 
-    st.subheader("Threat Distribution")
+    else:
+        st.info("No incident data available.")
 
-    chart_data = pd.DataFrame({
-        "Category": [
-            "Low",
-            "Medium",
-            "High",
-            "Critical"
-        ],
-        "Events": [18, 9, 3, 0]
-    })
+    st.divider()
 
-    st.bar_chart(
-        chart_data,
-        x="Category",
-        y="Events",
-        color="#00d9ff"
-    )
+    st.subheader("Security Engine")
 
-    st.caption(
-        "All metrics and events shown are illustrative demo data, "
-        "not live security findings."
-    )
+    try:
+        score = security_engine.calculate_security_score()
 
+        st.metric(
+            "Security Engine Score",
+            f"{score}/100"
+        )
+
+    except Exception:
+        st.info("Security engine score unavailable.")
+
+# MODULE STATUS
 else:
-    st.title(f"🛡️ {page.upper()}")
-    st.info(
-        f"{page} module initialized. "
-        "Full functionality will be developed in a future phase."
+
+    module_descriptions = {
+        "Threat Intelligence": "Security event analysis and threat classification.",
+        "Sentinel AI": "AI-assisted defensive security intelligence.",
+        "Security Lab": "Safe security testing and configuration analysis.",
+        "Incident Response": "Security incident tracking and remediation.",
+        "Sentinel Predict": "Security trends and explainable risk forecasting.",
+        "Security DNA": "Multidimensional defensive security profiling.",
+        "Settings": "Platform preferences and configuration."
+    }
+
+    st.subheader(f"🔐 {selected_module}")
+
+    st.write(
+        module_descriptions.get(
+            selected_module,
+            "SENTINEL security module."
+        )
     )
 
-    st.markdown("""
-    ### SENTINEL SYSTEM
+    st.info(
+        "Use the Streamlit Pages navigation to open the detailed module. "
+        "This Command Center currently provides centralized overview navigation."
+    )
 
-    - Module status: INITIALIZED
-    - Core platform: ONLINE
-    - Security mode: DEFENSIVE
-    - Development status: IN PROGRESS
-    """)
+st.divider()
+
+st.caption(
+    "SENTINEL | Defensive Cybersecurity Operations Platform"
+)
+
+st.caption(
+    "Security analytics are based on recorded data and configured rules."
+)
