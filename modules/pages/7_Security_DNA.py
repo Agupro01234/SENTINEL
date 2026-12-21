@@ -6,332 +6,159 @@ from datetime import datetime
 from modules.database import database
 
 st.set_page_config(
-    page_title="SENTINEL | Security DNA",
+    page_title="Sentinel Security DNA",
     page_icon="🧬",
     layout="wide"
 )
 
 st.title("🧬 SENTINEL SECURITY DNA")
-st.caption(
-    "Security posture profiling • Risk dimensions • Defensive resilience"
-)
+st.caption("Live security posture analytics powered by Sentinel event and incident data.")
 
-st.divider()
-
-st.info(
-    "Security DNA generates an explainable security profile from "
-    "recorded SENTINEL events and incidents. It is an analytical "
-    "indicator, not a full infrastructure audit."
-)
-
-# LOAD DATA
+# Load live database records
 try:
-    events = database.get_events()
-except Exception as e:
-    st.error(f"Unable to load security events: {e}")
+    events = database.get_events() or []
+    incidents = database.get_incidents() or []
+except Exception as error:
+    st.error(f"Unable to load security analytics: {error}")
     events = []
-
-try:
-    incidents = database.get_incidents()
-except Exception as e:
-    st.error(f"Unable to load incidents: {e}")
     incidents = []
 
 events_df = pd.DataFrame(events)
 incidents_df = pd.DataFrame(incidents)
 
-# DIMENSION SCORING
-# Scores begin at 100 and decrease based on recorded risk indicators.
-# These are transparent demo rules, not validated security benchmarks.
+# Normalize security values
+def get_risk(event):
+    try:
+        return float(event.get("risk_score", event.get("score", 0)))
+    except (TypeError, ValueError):
+        return 0.0
 
-dimensions = {
-    "Exposure": 100,
-    "Resilience": 100,
-    "Behavior": 100,
-    "Identity": 100,
-    "Integrity": 100,
-    "Response": 100
-}
+def get_severity(event):
+    return str(event.get("severity", "Unknown")).lower()
 
-findings = {
-    "Exposure": [],
-    "Resilience": [],
-    "Behavior": [],
-    "Identity": [],
-    "Integrity": [],
-    "Response": []
-}
+event_count = len(events)
+incident_count = len(incidents)
 
-def lower_score(dimension, points, reason):
-    dimensions[dimension] = max(
-        0,
-        dimensions[dimension] - points
-    )
-    findings[dimension].append(reason)
-
-if not events_df.empty:
-
-    # Use available event text fields for transparent keyword checks.
-    text_columns = [
-        column for column in
-        ["event", "description", "message", "findings", "category"]
-        if column in events_df.columns
-    ]
-
-    if text_columns:
-        event_text = events_df[text_columns].fillna("").astype(str)
-        combined_text = event_text.agg(" ".join, axis=1).str.lower()
-    else:
-        combined_text = pd.Series(
-            [""] * len(events_df)
-        )
-
-    severity_column = (
-        "severity" if "severity" in events_df.columns else None
-    )
-
-    if severity_column:
-        severity = (
-            events_df[severity_column]
-            .fillna("Unknown")
-            .astype(str)
-            .str.lower()
-        )
-    else:
-        severity = pd.Series(
-            ["unknown"] * len(events_df)
-        )
-
-    critical_count = (severity == "critical").sum()
-    high_count = (severity == "high").sum()
-
-    if critical_count:
-        lower_score(
-            "Exposure",
-            min(40, critical_count * 15),
-            f"{critical_count} Critical event(s) recorded."
-        )
-
-    if high_count:
-        lower_score(
-            "Exposure",
-            min(30, high_count * 8),
-            f"{high_count} High severity event(s) recorded."
-        )
-
-    suspicious_count = combined_text.str.contains(
-        "suspicious|anomal|unusual|malicious",
-        regex=True,
-        na=False
-    ).sum()
-
-    if suspicious_count:
-        lower_score(
-            "Behavior",
-            min(35, suspicious_count * 8),
-            f"{suspicious_count} event(s) mention suspicious or unusual behavior."
-        )
-
-    identity_count = combined_text.str.contains(
-        "login|authentication|brute force|credential|privilege",
-        regex=True,
-        na=False
-    ).sum()
-
-    if identity_count:
-        lower_score(
-            "Identity",
-            min(35, identity_count * 6),
-            f"{identity_count} identity or authentication-related event(s) recorded."
-        )
-
-    integrity_count = combined_text.str.contains(
-        "malware|integrity|unauthorized change|tamper",
-        regex=True,
-        na=False
-    ).sum()
-
-    if integrity_count:
-        lower_score(
-            "Integrity",
-            min(40, integrity_count * 10),
-            f"{integrity_count} integrity-related event(s) recorded."
-        )
-
-    if critical_count or high_count:
-        lower_score(
-            "Resilience",
-            min(35, critical_count * 10 + high_count * 5),
-            "High-severity activity may indicate resilience risks."
-        )
-
-# INCIDENT RESPONSE PROFILE
-if not incidents_df.empty:
-
-    if "status" in incidents_df.columns:
-
-        status = (
-            incidents_df["status"]
-            .fillna("Unknown")
-            .astype(str)
-            .str.lower()
-        )
-
-        open_incidents = status.isin(
-            ["open", "investigating"]
-        ).sum()
-
-        resolved_incidents = status.isin(
-            ["resolved", "closed"]
-        ).sum()
-
-        if open_incidents:
-            lower_score(
-                "Response",
-                min(50, open_incidents * 10),
-                f"{open_incidents} incident(s) remain open or under investigation."
-            )
-
-        if resolved_incidents:
-            findings["Response"].append(
-                f"{resolved_incidents} incident(s) marked resolved or closed."
-            )
-
-# OVERALL SCORE
-overall_score = round(
-    sum(dimensions.values()) / len(dimensions)
+high_risk_events = sum(
+    1 for event in events
+    if get_risk(event) >= 70
 )
 
-if overall_score >= 85:
-    profile = "STRONG"
-elif overall_score >= 70:
-    profile = "MODERATE"
-elif overall_score >= 50:
-    profile = "ELEVATED RISK"
+critical_events = sum(
+    1 for event in events
+    if get_severity(event) == "critical"
+)
+
+open_incidents = sum(
+    1 for incident in incidents
+    if str(incident.get("status", "Open")).lower()
+    not in ("resolved", "closed")
+)
+
+average_risk = (
+    sum(get_risk(event) for event in events) / event_count
+    if event_count else 0
+)
+
+# Security DNA dimensions
+exposure_score = max(0, 100 - min(100, average_risk))
+resilience_score = max(0, 100 - min(100, open_incidents * 15))
+behavior_score = max(0, 100 - min(100, high_risk_events * 10))
+identity_score = 100
+integrity_score = max(0, 100 - min(100, critical_events * 20))
+response_score = max(0, 100 - min(100, open_incidents * 20))
+
+dna_scores = {
+    "Exposure": exposure_score,
+    "Resilience": resilience_score,
+    "Behavior": behavior_score,
+    "Identity": identity_score,
+    "Integrity": integrity_score,
+    "Response": response_score
+}
+
+overall_score = sum(dna_scores.values()) / len(dna_scores)
+
+# Dashboard metrics
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric("DNA Score", f"{overall_score:.1f}/100")
+col2.metric("Security Events", event_count)
+col3.metric("Security Incidents", incident_count)
+col4.metric("Open Incidents", open_incidents)
+
+st.divider()
+
+# DNA dimensions
+st.subheader("Security DNA Profile")
+
+for dimension, score in dna_scores.items():
+    st.write(f"**{dimension}** — {score:.1f}/100")
+    st.progress(int(score))
+
+st.divider()
+
+# Analytics details
+left, right = st.columns(2)
+
+with left:
+    st.subheader("Event Risk Analytics")
+
+    if events:
+        risk_data = pd.DataFrame({
+            "Event": range(1, len(events) + 1),
+            "Risk Score": [get_risk(event) for event in events]
+        })
+
+        st.line_chart(risk_data.set_index("Event"))
+        st.write(f"High-risk events: {high_risk_events}")
+        st.write(f"Critical events: {critical_events}")
+        st.write(f"Average risk score: {average_risk:.1f}")
+    else:
+        st.info("No security events found yet. Run an analysis in Threat Intelligence.")
+
+with right:
+    st.subheader("Incident Resilience")
+
+    if incidents:
+        status_counts = incidents_df["status"].fillna("Unknown").value_counts()
+        st.bar_chart(status_counts)
+    else:
+        st.info("No incidents found yet.")
+
+    st.write(f"Open incidents: {open_incidents}")
+    st.write(f"Total incidents: {incident_count}")
+
+st.divider()
+
+# Latest security activity
+st.subheader("Latest Security Activity")
+
+if events:
+    st.dataframe(
+        events_df.head(10),
+        use_container_width=True,
+        hide_index=True
+    )
 else:
-    profile = "HIGH RISK"
+    st.info("Security activity will appear here when events are recorded.")
 
-# PROFILE DASHBOARD
-st.subheader("Security Profile")
+# Export profile
+st.subheader("Export Security DNA")
 
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Overall DNA Score",
-    f"{overall_score}/100"
-)
-
-col2.metric(
-    "Security Profile",
-    profile
-)
-
-col3.metric(
-    "Dimensions",
-    len(dimensions)
-)
-
-st.divider()
-
-# DIMENSION VISUALIZATION
-st.subheader("Security Dimensions")
-
-score_df = pd.DataFrame(
-    {
-        "Dimension": list(dimensions.keys()),
-        "Score": list(dimensions.values())
-    }
-)
-
-st.bar_chart(
-    score_df.set_index("Dimension")
-)
-
-st.divider()
-
-# DIMENSION DETAILS
-st.subheader("Dimension Analysis")
-
-for dimension, score in dimensions.items():
-
-    with st.expander(
-        f"{dimension} — {score}/100"
-    ):
-
-        st.progress(score / 100)
-
-        if findings[dimension]:
-
-            for finding in findings[dimension]:
-                st.write(f"• {finding}")
-
-        else:
-
-            st.success(
-                "No negative indicators were found in the "
-                "currently recorded data for this dimension."
-            )
-
-st.divider()
-
-# PROFILE RECOMMENDATIONS
-st.subheader("Defensive Recommendations")
-
-recommendations = {
-    "Exposure": "Review asset exposure, security configurations, and recorded critical findings.",
-    "Resilience": "Review recovery plans, backups, and protective controls.",
-    "Behavior": "Continue monitoring for unusual activity and investigate relevant alerts.",
-    "Identity": "Review authentication policies, account protections, and access permissions.",
-    "Integrity": "Review change controls, software integrity, and endpoint protection.",
-    "Response": "Track open incidents, document actions, and verify remediation."
-}
-
-weakest_dimension = min(
-    dimensions,
-    key=dimensions.get
-)
-
-st.warning(
-    f"Priority dimension: {weakest_dimension} "
-    f"({dimensions[weakest_dimension]}/100)"
-)
-
-st.write(
-    recommendations[weakest_dimension]
-)
-
-for dimension, score in dimensions.items():
-
-    if score < 85:
-        st.write(
-            f"**{dimension}:** {recommendations[dimension]}"
-        )
-
-st.divider()
-
-# EXPORT PROFILE
-report = pd.DataFrame(
-    [
-        {
-            "Dimension": dimension,
-            "Score": score,
-            "Findings": " | ".join(findings[dimension])
-        }
-        for dimension, score in dimensions.items()
-    ]
-)
+report = pd.DataFrame({
+    "Dimension": list(dna_scores.keys()),
+    "Score": list(dna_scores.values())
+})
 
 st.download_button(
-    "Export Security DNA Report",
+    label="Download Security DNA Report",
     data=report.to_csv(index=False),
     file_name="sentinel_security_dna.csv",
     mime="text/csv"
 )
 
 st.caption(
-    "SENTINEL Security DNA | Explainable Defensive Security Profiling"
-)
-
-st.caption(
-    f"Profile generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+    "Security DNA is a rule-based posture indicator, not a certified security rating "
+    "or a machine-learning prediction."
 )
