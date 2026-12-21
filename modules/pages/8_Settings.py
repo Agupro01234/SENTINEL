@@ -1,175 +1,148 @@
 
 import streamlit as st
 import json
+from pathlib import Path
 
 st.set_page_config(
-    page_title="SENTINEL | Settings",
+    page_title="Sentinel Settings",
     page_icon="⚙️",
     layout="wide"
 )
 
-st.title("⚙️ SENTINEL SETTINGS")
-st.caption("Platform configuration • Security preferences • System controls")
+st.title("⚙️ SENTINEL SYSTEM SETTINGS")
+st.caption("Central configuration dashboard for Sentinel security operations.")
 
-st.divider()
+# Persistent configuration file
+CONFIG_PATH = Path("database/sentinel_config.json")
+CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-# DEFAULT SETTINGS
 DEFAULT_SETTINGS = {
-    "critical_threshold": 85,
-    "high_threshold": 65,
-    "medium_threshold": 40,
-    "automatic_analysis": True,
-    "demo_mode": True,
-    "show_security_metrics": True,
+    "security_mode": "Defensive",
+    "minimum_alert_risk": 60,
+    "critical_alert_risk": 85,
     "ai_assistant_enabled": True,
-    "alert_notifications": True,
+    "security_monitoring_enabled": True,
     "event_retention_days": 30,
-    "risk_monitoring": True
+    "automatic_incident_creation": False,
+    "notifications_enabled": True
 }
 
-# SESSION SETTINGS
-if "sentinel_settings" not in st.session_state:
-    st.session_state.sentinel_settings = DEFAULT_SETTINGS.copy()
+def load_settings():
+    try:
+        if CONFIG_PATH.exists():
+            with open(CONFIG_PATH, "r", encoding="utf-8") as file:
+                saved = json.load(file)
+            return {**DEFAULT_SETTINGS, **saved}
+    except Exception:
+        pass
 
-settings = st.session_state.sentinel_settings
+    return DEFAULT_SETTINGS.copy()
 
-# SYSTEM CONFIGURATION
-st.subheader("System Configuration")
+def save_settings(settings):
+    try:
+        with open(CONFIG_PATH, "w", encoding="utf-8") as file:
+            json.dump(settings, file, indent=4)
+        return True
+    except Exception as error:
+        st.error(f"Unable to save settings: {error}")
+        return False
 
-col1, col2 = st.columns(2)
+settings = load_settings()
 
-with col1:
-
-    settings["automatic_analysis"] = st.toggle(
-        "Automatic Event Analysis",
-        value=settings["automatic_analysis"],
-        help="Enable automatic analysis of submitted security events."
-    )
-
-    settings["risk_monitoring"] = st.toggle(
-        "Risk Monitoring",
-        value=settings["risk_monitoring"],
-        help="Enable risk monitoring features in the dashboard."
-    )
-
-    settings["show_security_metrics"] = st.toggle(
-        "Display Security Metrics",
-        value=settings["show_security_metrics"]
-    )
-
-with col2:
-
-    settings["ai_assistant_enabled"] = st.toggle(
-        "Sentinel AI Assistant",
-        value=settings["ai_assistant_enabled"]
-    )
-
-    settings["alert_notifications"] = st.toggle(
-        "Security Alert Notifications",
-        value=settings["alert_notifications"]
-    )
-
-    settings["demo_mode"] = st.toggle(
-        "Demo Mode",
-        value=settings["demo_mode"],
-        help="Use demo data and simulated activity instead of live integrations."
-    )
+st.success(f"System Mode: {settings['security_mode'].upper()}")
 
 st.divider()
 
-# SEVERITY CONFIGURATION
-st.subheader("Threat Severity Thresholds")
+st.subheader("Security Configuration")
 
-st.caption(
-    "Configure how SENTINEL classifies event risk scores."
+security_mode = st.selectbox(
+    "Security Mode",
+    ["Defensive", "Strict Defensive", "Monitoring"],
+    index=["Defensive", "Strict Defensive", "Monitoring"].index(
+        settings["security_mode"]
+    ) if settings["security_mode"] in
+    ["Defensive", "Strict Defensive", "Monitoring"] else 0
 )
 
-settings["critical_threshold"] = st.slider(
-    "Critical Threshold",
-    min_value=70,
-    max_value=100,
-    value=settings["critical_threshold"]
+minimum_alert_risk = st.slider(
+    "Minimum Risk Alert Threshold",
+    0, 100,
+    int(settings["minimum_alert_risk"])
 )
 
-settings["high_threshold"] = st.slider(
-    "High Threshold",
-    min_value=50,
-    max_value=95,
-    value=settings["high_threshold"]
+critical_alert_risk = st.slider(
+    "Critical Risk Threshold",
+    0, 100,
+    int(settings["critical_alert_risk"])
 )
-
-settings["medium_threshold"] = st.slider(
-    "Medium Threshold",
-    min_value=20,
-    max_value=80,
-    value=settings["medium_threshold"]
-)
-
-if not (
-    settings["critical_threshold"]
-    > settings["high_threshold"]
-    > settings["medium_threshold"]
-):
-
-    st.warning(
-        "Thresholds should follow this order: "
-        "Critical > High > Medium."
-    )
 
 st.divider()
 
-# DATA CONFIGURATION
+st.subheader("Platform Services")
+
+ai_assistant_enabled = st.toggle(
+    "Enable Sentinel AI Assistant",
+    value=bool(settings["ai_assistant_enabled"])
+)
+
+security_monitoring_enabled = st.toggle(
+    "Enable Security Monitoring",
+    value=bool(settings["security_monitoring_enabled"])
+)
+
+automatic_incident_creation = st.toggle(
+    "Automatic Incident Creation",
+    value=bool(settings["automatic_incident_creation"])
+)
+
+notifications_enabled = st.toggle(
+    "Enable Security Notifications",
+    value=bool(settings["notifications_enabled"])
+)
+
+st.divider()
+
 st.subheader("Data Management")
 
-settings["event_retention_days"] = st.selectbox(
+event_retention_days = st.selectbox(
     "Event Retention Period",
     [7, 14, 30, 60, 90, 180, 365],
     index=[7, 14, 30, 60, 90, 180, 365].index(
         settings["event_retention_days"]
-    )
-)
-
-st.caption(
-    "Retention is a configuration preference only. "
-    "It does not currently delete database records."
+    ) if settings["event_retention_days"] in
+    [7, 14, 30, 60, 90, 180, 365] else 2
 )
 
 st.divider()
 
-# SETTINGS SUMMARY
-st.subheader("Current Configuration")
+# Save settings
+if st.button("Save Global Configuration", type="primary"):
+    updated_settings = {
+        "security_mode": security_mode,
+        "minimum_alert_risk": minimum_alert_risk,
+        "critical_alert_risk": critical_alert_risk,
+        "ai_assistant_enabled": ai_assistant_enabled,
+        "security_monitoring_enabled": security_monitoring_enabled,
+        "event_retention_days": event_retention_days,
+        "automatic_incident_creation": automatic_incident_creation,
+        "notifications_enabled": notifications_enabled
+    }
 
-st.json(settings)
+    if save_settings(updated_settings):
+        st.success("Sentinel configuration saved successfully!")
+        st.rerun()
 
-# EXPORT
+# Export settings
+st.subheader("Configuration Export")
+
 st.download_button(
-    "Export Settings",
+    "Download Configuration",
     data=json.dumps(settings, indent=4),
-    file_name="sentinel_settings.json",
+    file_name="sentinel_configuration.json",
     mime="application/json"
 )
 
-# RESET
-st.divider()
-
-st.subheader("System Controls")
-
-if st.button(
-    "RESET SETTINGS TO DEFAULTS",
-    type="secondary"
-):
-
-    st.session_state.sentinel_settings = (
-        DEFAULT_SETTINGS.copy()
-    )
-
-    st.success("Settings reset to default values.")
-    st.rerun()
-
 st.caption(
-    "SENTINEL Settings | Configuration Management"
-)
-
-st.caption(
-    "Current settings are stored in the active Streamlit session."
+    "Configuration currently saves to local app storage. "
+    "On Streamlit Cloud, local files may reset after redeployment or restart."
 )
