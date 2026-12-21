@@ -1,58 +1,39 @@
 
 import streamlit as st
 import pandas as pd
+from google import genai
 
 from modules.security_engine import security_engine
 from modules.database import database
 
 st.set_page_config(
     page_title="SENTINEL | Threat Intelligence",
-    page_icon="🔎",
+    page_icon="🔍",
     layout="wide"
 )
 
-st.markdown("""
-<style>
-.stApp {
-    background: #05080f;
-    color: #d8e6f5;
-}
-[data-testid="stSidebar"] {
-    background: #090f1b;
-}
-h1, h2, h3 {
-    color: #00d9ff !important;
-}
-div[data-testid="stMetric"] {
-    background: #0b1422;
-    border: 1px solid #123044;
-    padding: 16px;
-    border-radius: 12px;
-}
-</style>
-""", unsafe_allow_html=True)
+st.title("🔍 SENTINEL THREAT INTELLIGENCE")
+st.caption("Threat detection • Event analysis • AI investigation")
 
-st.title("🔎 THREAT INTELLIGENCE")
-st.caption("SENTINEL | DEFENSIVE SECURITY EVENT ANALYSIS")
+st.divider()
 
-st.info(
-    "Analyze security events using SENTINEL's "
-    "initial rule-based detection engine."
-)
+# GEMINI CONFIGURATION
+try:
+    client = genai.Client(
+        api_key=st.secrets["GEMINI_API_KEY"]
+    )
+except Exception:
+    client = None
 
-st.markdown("---")
+# EVENT ANALYSIS
+st.subheader("Security Event Analysis")
 
-st.subheader("Event Analysis")
-
-with st.form("threat_analysis_form"):
+with st.form("event_analysis_form"):
 
     event_text = st.text_area(
         "Security Event",
-        placeholder=(
-            "Example: Multiple failed login attempts "
-            "detected on our application"
-        ),
-        height=120
+        placeholder="Paste a defensive security log or describe a suspicious event...",
+        height=180
     )
 
     submitted = st.form_submit_button(
@@ -64,94 +45,186 @@ if submitted:
 
     if not event_text.strip():
 
-        st.warning("Please enter a security event.")
+        st.warning("Enter a security event first.")
 
     else:
 
-        result = security_engine.analyze_event(
-            event_text
-        )
+        try:
 
-        database.save_event(result)
+            result = security_engine.analyze_event(
+                event_text
+            )
 
-        st.session_state["latest_threat_result"] = result
+            database.save_event(
+                {
+                    "event": event_text,
+                    "severity": result.get("severity", "Unknown"),
+                    "risk_score": result.get("score", 0),
+                    "findings": str(result.get("findings", [])),
+                    "timestamp": result.get("timestamp", "")
+                }
+            )
 
-        st.success("Event analysis completed.")
+            st.session_state["sentinel_last_event"] = event_text
+            st.session_state["sentinel_last_result"] = result
 
-result = st.session_state.get(
-    "latest_threat_result"
-)
+            st.success("Event analyzed and saved.")
 
-if result:
+        except Exception as e:
 
-    st.markdown("---")
-    st.subheader("Analysis Results")
+            st.error("Event analysis failed.")
+            st.code(str(e))
 
-    col1, col2, col3 = st.columns(3)
+# DISPLAY ANALYSIS
+if "sentinel_last_result" in st.session_state:
+
+    result = st.session_state["sentinel_last_result"]
+    analyzed_event = st.session_state["sentinel_last_event"]
+
+    st.divider()
+
+    st.subheader("Rule-Based Analysis")
+
+    col1, col2 = st.columns(2)
 
     col1.metric(
         "Severity",
-        result["severity"]
+        str(result.get("severity", "Unknown"))
     )
 
     col2.metric(
         "Risk Score",
-        f'{result["risk_score"]}/100'
+        str(result.get("score", 0))
     )
 
-    col3.metric(
-        "Classification",
-        result["status"]
+    st.write("### Findings")
+
+    st.write(
+        result.get("findings", "No findings available.")
     )
 
-    st.write("**Analyzed Event**")
-    st.write(result["event"])
+    st.divider()
 
-    st.write("**Detection Findings**")
-
-    for finding in result["findings"]:
-
-        st.warning(finding)
+    # GEMINI AI INVESTIGATION
+    st.subheader("🤖 Sentinel AI Investigation")
 
     st.caption(
-        "Rule-based match only. This is not proof of an attack."
+        "Gemini will review the event and rule-based findings "
+        "to provide defensive analysis."
     )
 
-st.markdown("---")
+    if st.button(
+        "INVESTIGATE WITH SENTINEL AI",
+        use_container_width=True
+    ):
 
-st.subheader("Saved Security Events")
+        if client is None:
 
-saved_events = database.get_events(limit=100)
+            st.error(
+                "Gemini is unavailable. Check GEMINI_API_KEY "
+                "in Streamlit Cloud Secrets."
+            )
 
-if saved_events:
+        else:
 
-    df = pd.DataFrame(saved_events)
+            prompt = f"""
+You are SENTINEL AI, a defensive cybersecurity analyst.
 
-    df["findings"] = df["findings"].apply(
-        lambda x: ", ".join(x)
-        if isinstance(x, list)
-        else str(x)
-    )
+Analyze the following security event for a system the user owns
+or is authorized to assess.
 
-    st.dataframe(
-        df,
-        use_container_width=True,
-        hide_index=True
-    )
+Security Event:
+{analyzed_event}
 
-    st.download_button(
-        "EXPORT SECURITY EVENTS",
-        data=df.to_csv(index=False),
-        file_name="sentinel_security_events.csv",
-        mime="text/csv"
-    )
+SENTINEL Rule-Based Results:
+Severity: {result.get("severity", "Unknown")}
+Risk Score: {result.get("score", 0)}
+Findings: {result.get("findings", [])}
 
-else:
+Provide:
 
-    st.info("No saved security events yet.")
+1. Executive Summary
+2. Potential Security Concern
+3. Risk Interpretation
+4. Defensive Investigation Steps
+5. Recommended Mitigations
+6. Additional Evidence to Collect
+7. Confidence and Limitations
 
-st.markdown("---")
+Do not claim that the event is confirmed malicious without evidence.
+Focus only on defensive analysis and remediation.
+"""
+
+            with st.spinner(
+                "Sentinel AI is investigating the event..."
+            ):
+
+                try:
+
+                    response = client.models.generate_content(
+                        model="gemini-2.5-flash",
+                        contents=prompt
+                    )
+
+                    ai_result = response.text
+
+                    st.session_state[
+                        "sentinel_ai_investigation"
+                    ] = ai_result
+
+                except Exception as e:
+
+                    st.error("AI investigation failed.")
+                    st.code(str(e))
+
+    if "sentinel_ai_investigation" in st.session_state:
+
+        st.markdown(
+            st.session_state["sentinel_ai_investigation"]
+        )
+
+        st.download_button(
+            "Export AI Investigation",
+            data=st.session_state["sentinel_ai_investigation"],
+            file_name="sentinel_ai_investigation.md",
+            mime="text/markdown"
+        )
+
+st.divider()
+
+# EVENT HISTORY
+st.subheader("Recorded Security Events")
+
+try:
+
+    events = database.get_events()
+
+    if events:
+
+        df = pd.DataFrame(events)
+
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Export Event History",
+            data=df.to_csv(index=False),
+            file_name="sentinel_threat_events.csv",
+            mime="text/csv"
+        )
+
+    else:
+
+        st.info("No recorded security events yet.")
+
+except Exception as e:
+
+    st.warning("Unable to load event history.")
+    st.code(str(e))
 
 st.caption(
-    "SENTINEL THREAT INTELLIGENCE | VERSION 0.2"
+    "SENTINEL Threat Intelligence | Defensive Security"
 )
